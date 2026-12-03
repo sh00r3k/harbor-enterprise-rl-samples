@@ -1,0 +1,11 @@
+# Build & runtime artifacts
+**/bin/
+**/obj/
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# Harbor local trial outputs
+jobs/
+logs/
+*.tar.gz

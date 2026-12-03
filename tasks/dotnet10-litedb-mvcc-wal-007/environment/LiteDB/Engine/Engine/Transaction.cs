@@ -1,0 +1,188 @@
+﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using LiteDB.Utils;
+using static LiteDB.Constants;
+
+namespace LiteDB.Engine
+{
+    public partial class LiteEngine
+    {
+        /// <summary>
+        /// Initialize a new transaction. Transaction are created "per-thread". There is only one single transaction per thread.
+        /// Return true when created; false joins the current thread transaction. Keep the block synchronous, with no await.
+        /// </summary>
+        public bool BeginTrans()
+        {
+            _state.Validate();
+
+            // Storage opened read-only because it cannot be written accepts explicit transactions,
+            // as released versions did; writes are still rejected.
+            if (_settings.ReadOnly && !_settings.ReadOnlyStorage)
+                throw new IOException("Cannot start a transaction in a read-only database.");
+
+            var transacion = _monitor.GetTransaction(true, false, out var isNew);
+
+            if (transacion.OpenCursors.Count > 0) throw new LiteException(0, "This thread contains an open cursors/query. Close cursors before Begin()");
+
+            if (isNew) transacion.ExplicitTransaction = true;
+
+            _monitor.ConsumeExplicitAbort();
+
+            LOG(isNew, $"begin trans", "COMMAND");
+
+            return isNew;
+        }
+
+        /// <summary>
+        /// Persist all dirty pages into LOG file
+        /// </summary>
+        public bool Commit()
+        {
+            _state.Validate();
+
+            var transaction = this.GetTransactionForCompletion(commit: true);
+
+            if (transaction != null)
+            {
+                // do not accept explicit commit transaction when contains open cursors running
+                if (transaction.OpenCursors.Count > 0) throw new LiteException(0, "Current transaction contains open cursors. Close cursors before run Commit()");
+
+                if (transaction.State == TransactionState.Active)
+                {
+                    // A failed safepoint discarded pages this transaction changed: never publish the rest.
+                    if (transaction.WriteFailure != null)
+                    {
+                        this.RollbackAndReleaseTransaction(transaction);
+                        throw TransactionService.WriteFailed(transaction.WriteFailure);
+                    }
+
+                    this.CommitAndReleaseTransaction(transaction);
+
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Do rollback to current transaction. Clear dirty pages in memory and return new pages to main empty linked-list
+        /// </summary>
+        public bool Rollback()
+        {
+            _state.Validate();
+
+            var transaction = this.GetTransactionForCompletion(commit: false);
+
+            if (transaction != null && transaction.State == TransactionState.Active)
+            {
+                this.RollbackAndReleaseTransaction(transaction);
+
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Create (or reuse) a transaction an add try/catch block. Commit transaction if is new transaction
+        /// </summary>
+        private T AutoTransaction<T>(Func<TransactionService, T> fn) => this.ExecuteAutoTransaction(fn, true);
+
+        private T AutoReadTransaction<T>(Func<TransactionService, T> fn) => this.ExecuteAutoTransaction(fn, false);
+
+        private T ExecuteAutoTransaction<T>(Func<TransactionService, T> fn, bool write)
+        {
+            _state.Validate();
+
+            if (write && _settings.ReadOnly) throw new IOException("Cannot modify a read-only database.");
+
+            // Without a caller log, changes would only reach the engine-owned volatile WAL:
+            // non-writable storage cannot checkpoint it before the engine releases it.
+            if (write && _settings.ReadOnlyStorage && _settings.LogStream == null)
+                throw new IOException("Cannot modify read-only storage without a caller-supplied writable log stream.");
+
+            var transaction = _monitor.GetTransaction(true, false, out var isNew);
+
+            try
+            {
+                var result = fn(transaction);
+
+                // if this transaction was auto-created for this operation, commit & dispose now
+                if (isNew)
+                    this.CommitAndReleaseTransaction(transaction);
+
+                return result;
+            }
+            catch(Exception ex)
+            {
+                if (_state.Handle(ex) && transaction.State == TransactionState.Active)
+                {
+                    this.RollbackAndReleaseTransaction(transaction);
+
+                    if (transaction.ExplicitTransaction) _monitor.MarkExplicitAbort();
+                }
+
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// A failure of the storage a completion wrote to: it is recorded before the engine stops.
+        /// </summary>
+        private static bool IsStorageFailure(Exception ex) => ex is IOException;
+
+        private void CommitAndReleaseTransaction(TransactionService transaction)
+        {
+            var state = _state;
+            try
+            {
+                transaction.Commit();
+                _monitor.ReleaseTransaction(transaction);
+            }
+            catch (Exception ex)
+            {
+                Reachability.Sometimes("maintenance:fatal-during-commit");
+#if DEBUG || TESTING
+                if (_state.Disposed) Reachability.Sometimes("maintenance:commit-cut-off-by-stopped-engine");
+#endif
+                // Completion may have partially persisted state. Do not let a later
+                // write reuse this transaction and report success without committing.
+                if (IsStorageFailure(ex)) state.Disk?.RecordWriteFailure("A commit", ex);
+                state.Stop(ex);
+                throw;
+            }
+
+            // After another thread's failure stopped the engine, or recorded a failure whose stop is
+            // still in progress, nothing more may be written or synced on its handles.
+            if (state.Stopped || state.WriteFailure != null) return;
+
+            var checkpointPages = this.CheckpointPages;
+
+            // try checkpoint when finish transaction and log file are bigger than checkpoint pragma value (in pages)
+            if (checkpointPages > 0 &&
+                _disk.GetFileLength(FileOrigin.Log) >= (checkpointPages * PAGE_SIZE))
+            {
+                _walIndex.TryAutoCheckpoint();
+            }
+        }
+
+        private void RollbackAndReleaseTransaction(TransactionService transaction)
+        {
+            try
+            {
+                transaction.Rollback();
+                _monitor.ReleaseTransaction(transaction);
+            }
+            catch (Exception ex)
+            {
+                if (IsStorageFailure(ex)) _state.Disk?.RecordWriteFailure("A rollback", ex);
+                _state.Stop(ex);
+                throw;
+            }
+        }
+    }
+}

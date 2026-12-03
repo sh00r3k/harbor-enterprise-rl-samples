@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Authors>Maurício David</Authors>
+        <Product>LiteDB</Product>
+        <Description>LiteDB - A lightweight embedded .NET NoSQL document store in a single datafile</Description>
+        <Copyright>MIT</Copyright>
+        <NeutralLanguage>en-US</NeutralLanguage>
+        <Title>LiteDB</Title>
+        <PackageId>LiteDB</PackageId>
+        <PackageTags>database nosql embedded</PackageTags>
+        <PackageIcon>icon_64x64.png</PackageIcon>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <RootNamespace>LiteDB</RootNamespace>
+        <AssemblyName>LiteDB</AssemblyName>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <EnableNETAnalyzers>false</EnableNETAnalyzers>
+        <NoWarn>1701;1702;1705;1591;0618;CS8632;SYSLIB0060;CS0649;CA2022;CA1416</NoWarn>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
+        <Version>5.0.21</Version>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|AnyCPU'">
+        <DefineConstants>$(DefineConstants);TRACE;DEBUG</DefineConstants>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <DefineConstants>$(DefineConstants);HAVE_SHA1_MANAGED;HAVE_APP_DOMAIN;HAVE_PROCESS;HAVE_ENVIRONMENT</DefineConstants>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Remove="**\*.NetStd.cs"/>
+        <None Remove="**\*.NetStd.cs"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="..\LICENSE" Pack="true" PackagePath=""/>
+        <None Include="..\icon_64x64.png" Pack="true" PackagePath="\"/>
+    </ItemGroup>
+
+</Project>
