@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 RL Foundry
+Copyright (c) 2026 Alexandr Petrushin
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,16 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
--------------------------------------------------------------------------------
-Third-Party Permissive Open-Source Attribution
--------------------------------------------------------------------------------
-
-Task `tasks/dotnet10-litedb-mvcc-wal-007` incorporates upstream source code from
-LiteDB (https://github.com/mbdavid/LiteDB, commit b3c4406231908c6ca29f6d4b2769aa08351d6fc2):
-
-  The MIT License (MIT)
-  Copyright (c) 2014-2022 Mauricio David
-
-  See `tasks/dotnet10-litedb-mvcc-wal-007/environment/LICENSE` for the full
-  upstream license text included inside the container build context.
